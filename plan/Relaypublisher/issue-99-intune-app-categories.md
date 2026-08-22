@@ -10,15 +10,12 @@
 ## Goal
 
 Allow each manifest app entry to declare the Microsoft Intune categories assigned to its generated app.
-Microsoft Graph exposes categories as the `mobileApp.categories` relationship backed by `mobileAppCategory`.
-Relaypublisher manages only the relationship between an app and an existing category; tenant-wide category
-lifecycle management remains outside the tool.
+Relaypublisher manages only relationships to existing tenant `mobileAppCategory` resources; category creation,
+renaming, and deletion remain outside the tool.
 
-## Decisions
+## Manifest contract
 
-### Manifest scope and synchronization
-
-`Categories` is an optional list under each `Apps[]` entry:
+`Categories` is a nullable optional list under each `Apps[]` entry:
 
 ```yaml
 Apps:
@@ -29,72 +26,109 @@ Apps:
       - Productivity
 ```
 
-- Omitted `Categories` preserves the current relationships.
-- `Categories: []` removes all relationships for the app.
-- A non-empty list is the exact desired set.
-- Names are resolved against existing tenant categories with case-insensitive exact matching.
-- Missing or ambiguous names fail before the first write for that app.
-- Category creation, renaming, deletion, and manifest category IDs are out of scope.
+| Manifest value | Behavior |
+|---|---|
+| Omitted | Preserve all existing category relationships and make no category Graph calls |
+| `Categories: []` | Remove all category relationships |
+| One or more names | Reconcile to the exact requested set |
 
-The existing manifest-wide `inputHash` contract is preserved. A category-only manifest change can therefore trigger
-repackaging and content upload; separating content and management hashes is a separate design change.
+- Resolve names against existing tenant categories using `OrdinalIgnoreCase` exact matching.
+- A missing or ambiguous name fails before the first Graph write for that app.
+- Local validation rejects empty, whitespace-only, padded, and case-insensitive duplicate names.
+- Validation does not trim or Unicode-normalize names and imposes no count or length limit.
+- `validate` does not contact Graph, so tenant existence is checked only by publish and dry-run preflight.
+- Keep `SchemaVersion: "1.0"` because this is an additive optional field.
 
-### Graph operations
+`AppManifest.Categories` must remain `List<string>?` with no initializer. Canonical manifest JSON omits null values,
+so existing manifests that omit `Categories` retain byte-identical `manifestHash` and `inputHash` values. A
+category-only change still changes the manifest-wide `inputHash` and can trigger repackaging and content upload.
+Once manifests use `Categories`, align local and CI CLI versions: older CLIs ignore the field and alternating old
+and new versions can make the hash oscillate.
 
-The category client uses these operations:
+## Graph operations
 
-- `GET /deviceAppManagement/mobileAppCategories` for the tenant catalog.
-- `GET /deviceAppManagement/mobileApps/{mobileAppId}/categories` for current app relationships.
-- `POST /deviceAppManagement/mobileApps/{mobileAppId}/categories/$ref` with an `@odata.id` body to add an existing category.
-- `DELETE /deviceAppManagement/mobileApps/{mobileAppId}/categories/{categoryId}/$ref` to remove only the relationship.
+- Tenant catalog: `GET /deviceAppManagement/mobileAppCategories`
+- Current app relationships: `GET /deviceAppManagement/mobileApps/{mobileAppId}/categories`
+- Add an existing category: `POST /deviceAppManagement/mobileApps/{mobileAppId}/categories/$ref`
+- Remove only the relationship: `DELETE /deviceAppManagement/mobileApps/{mobileAppId}/categories/{categoryId}/$ref`
 
-The tenant catalog is paged and cached for one publish command. Category names are resolved before app creation or update.
-The existing Graph retry, `Retry-After`, tenant guard, request-id logging, and secret-masking behavior is reused.
+Both list operations follow `@odata.nextLink`. IDs embedded in paths are escaped. The POST body is:
 
-API version selection follows the existing publishers:
+```json
+{
+  "@odata.id": "<scheme>://<authority>/<version>/deviceAppManagement/mobileAppCategories/{categoryId}"
+}
+```
 
-- Windows Win32 and macOS LOB: v1.0.
-- macOS PKG: beta.
+Build `@odata.id` from the scheme and authority of `GraphClientOptions.BaseAddress` plus the same API version as the
+request. Do not hardcode the host or version.
 
-The category-specific Learn page does not show an existing-category `$ref` example. The implementation follows Microsoft
-Graph OData relationship semantics and requires disposable-tenant verification for add, remove, and rerun idempotency.
+- Windows Win32 and macOS LOB use v1.0.
+- macOS PKG uses beta.
+- Existing authentication, tenant guard, retry, request-ID logging, and secret masking are reused.
+- Existing `DeviceManagementApps.ReadWrite.All` application permission remains sufficient.
 
-## Implementation design
+`GraphRetryHandler` can replay buffered POST bodies after 429/503. A failed duplicate POST is accepted only when the
+response explicitly says the relationship already exists. A DELETE replay returning 404 is accepted as already
+removed. Other 4xx responses remain failures. Duplicate-response recognition stays isolated in
+`CategoryRefResponseClassifier` because the service response shape is not documented.
 
-Add a category subsystem under `IntuneLobPublisher.Core/Publishing/Categories`:
+## Architecture and execution order
 
-- category DTOs and nullable manifest model support;
-- `CategoryPlan` / `CategoryPlanEntry` with `Add`, `Keep`, and `Remove` actions;
-- Graph client for tenant/app listing and `$ref` add/remove;
-- name resolver, exact-set planner, apply service, and deterministic dry-run formatter.
+The category subsystem under `IntuneLobPublisher.Core/Publishing/Categories` contains:
 
-`Win32LobAppPayload` and macOS app payloads remain unchanged because categories are relationships, not scalar app fields.
+- `IntuneAppCategory`, `CategoryPlan`, and `CategoryPlanEntry`;
+- `Add`, `Keep`, and `Remove` plan actions;
+- a paged tenant/app Graph client and `$ref` operations;
+- `CategoryNameResolver`, `CategoryPlanner`, `CategoryService`, and `CategoryPlanFormatter`;
+- `CategoryRefResponseClassifier` for narrow duplicate-POST handling.
+
+Categories remain outside app create/update payloads and management metadata `notes`.
 
 The publish sequence is:
 
 1. Resolve the app and apply the downgrade guard.
-2. Resolve requested category names and create the category plan before any write for the app.
+2. Resolve tenant category names and, for an existing app, read current relationships and create the plan before any write.
 3. Create or update the app.
-4. Publish content.
-5. Apply category additions first, then removals.
+4. Apply category additions first, then removals.
+5. Publish content.
 6. Reconcile assignments.
 
-Dry-run reports the category plan without writes; new apps use `(new app)` as the placeholder ID. A failed partial apply is
-recomputed from Graph state on the next run so the operation converges.
+Category relationships depend only on the app existing, so applying them before a potentially multi-GB upload reduces
+the failure window. For a new app, preflight resolves names without a per-app GET, then applies the resolved IDs after
+creation. Dry-run performs reads and reports deterministic plans without writes; a new app uses `(new app)`.
 
-## Validation and tests
+Missing/ambiguous names and relationship failures raise `CategorySyncException`, failing only that manifest entry.
+A 401/403 while reading the tenant category catalog remains `GraphAccessDeniedException` and aborts the batch.
+Partial relationship changes converge on the next run because the plan is recomputed from Graph state.
 
-- Local validation rejects empty, whitespace-padded, and case-insensitive duplicate names without Graph access.
-- Unit tests cover omitted versus empty lists, paging, unique/missing/ambiguous resolution, add/keep/remove planning,
-  v1.0/beta paths, `$ref` payloads, retry behavior, and publish ordering.
-- Dry-run tests prove that no Graph write occurs.
-- Hash tests preserve the current manifest-wide input-hash behavior.
-- A disposable-tenant E2E verifies relationship add, relationship removal, and idempotent rerun.
-- Completion requires `dotnet build` and `dotnet test` to pass.
+`PublishReport` carries category and assignment plan callbacks. `PublishResult` carries `CategoryPlan?`.
+`PublishResultEntry` adds one trailing optional `categoryOutcome` field:
+
+| Value | Meaning |
+|---|---|
+| `applied` | Completed publish with at least one add or remove |
+| `unchanged` | Completed publish with declared categories and no relationship changes |
+| `not-requested` | Completed publish with `Categories` omitted |
+| null | Dry-run, skip, or failure before a completed category operation |
+
+Per-category details remain in console output and logs.
+
+## Verification
+
+- Loader and validation tests cover omitted, empty, populated, invalid, and duplicate values.
+- Pinned hash tests prove manifests without `Categories` retain their previous hashes.
+- Graph tests cover both list pagers, v1.0/beta paths, escaped IDs, `@odata.id`, retries, and idempotent `$ref` responses.
+- Planner/service tests cover unique, missing, ambiguous, add/keep/remove, omitted no-call, exact reconciliation, and retry convergence.
+- Orchestrator tests pin preflight, app write, category apply, content, and assignment order for new and existing apps.
+- CLI/result tests pin per-entry category failures, identity-wide access denial, additive output, and all outcome values.
+- Disposable-tenant E2E must verify add, remove, and idempotent reruns.
+- Release `dotnet build` and `dotnet test` must pass.
 
 ## Scope boundaries
 
-- No tenant-wide category CRUD.
+- No tenant-wide category CRUD or rename tracking.
 - No category IDs as manifest portability keys.
 - No content-hash redesign.
-- No CI workflow topology or permission changes.
+- No new referenced files for changed detection.
+- No CI workflow topology, `manifest-list.json`, concurrency, or permission changes.
