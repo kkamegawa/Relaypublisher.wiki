@@ -89,14 +89,31 @@ The publish sequence is:
 
 1. Resolve the app and apply the downgrade guard.
 2. Resolve tenant category names and, for an existing app, read current relationships and create the plan before any write.
-3. Create or update the app.
-4. Apply category additions first, then removals.
-5. Publish content.
-6. Reconcile assignments.
+3. Create the app when it does not exist.
+4. Publish and activate content, waiting for `publishingState=published`.
+5. Update app metadata when the app already existed.
+6. Apply category additions first, then removals.
+7. Reconcile assignments.
 
-Category relationships depend only on the app existing, so applying them before a potentially multi-GB upload reduces
-the failure window. For a new app, preflight resolves names without a per-app GET, then applies the resolved IDs after
-creation. Dry-run performs reads and reports deterministic plans without writes; a new app uses `(new app)`.
+Intune rejects app metadata and relationship writes while the app is not published, so content activation precedes
+those writes. For a new app, preflight resolves names without a per-app GET, then applies the resolved IDs after
+content activation. Dry-run performs reads and reports deterministic plans without writes; a new app uses `(new app)`.
+
+### Interrupted first-content recovery
+
+Before the hash-based skip decision, read `publishingState`. Wait for `processing` to become `published` and fail on
+unknown states. A `notPublished` app may contain an uncommitted first content version from an interrupted upload;
+Intune rejects creation of a second version until the first version is committed.
+
+- List typed `contentVersions`; create a version when none exists and reuse the sole existing version.
+- If the reused version contains only uncommitted files, delete those files and upload the current package as a new
+  file in the same version.
+- If the sole file is committed and the stored `inputHash` matches the current input, keep it and resume at the app's
+  `committedContentVersion` PATCH.
+- Fail without deleting the app, content version, or committed files when multiple versions exist, committed and
+  uncommitted files are mixed, or a committed file cannot be tied to the current input.
+- Follow `@odata.nextLink` for content versions and files. Treat 404 while deleting an uncommitted file as already
+  removed so a retry converges.
 
 Missing/ambiguous names and relationship failures raise `CategorySyncException`, failing only that manifest entry.
 A 401/403 while reading the tenant category catalog remains `GraphAccessDeniedException` and aborts the batch.
@@ -120,7 +137,10 @@ Per-category details remain in console output and logs.
 - Pinned hash tests prove manifests without `Categories` retain their previous hashes.
 - Graph tests cover both list pagers, v1.0/beta paths, escaped IDs, `@odata.id`, retries, and idempotent `$ref` responses.
 - Planner/service tests cover unique, missing, ambiguous, add/keep/remove, omitted no-call, exact reconciliation, and retry convergence.
-- Orchestrator tests pin preflight, app write, category apply, content, and assignment order for new and existing apps.
+- Orchestrator tests pin preflight, create, content activation, metadata update, category apply, and assignment order
+  for new and existing apps.
+- Content tests cover zero/one/multiple existing versions, stale uncommitted-file replacement, committed-file
+  activation resume, mixed/ambiguous fail-safe behavior, paging, beta/concrete casts, and idempotent delete 404.
 - CLI/result tests pin per-entry category failures, identity-wide access denial, additive output, and all outcome values.
 - Disposable-tenant E2E must verify add, remove, and idempotent reruns.
 - Release `dotnet build` and `dotnet test` must pass.
