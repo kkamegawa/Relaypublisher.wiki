@@ -4,29 +4,56 @@
 
 ## Tracking
 
-- Parent issue: #112
-- Repository design source: `doc/issues/issue-022-macos-primary-bundle-selection.md`, `doc/00-overview.md` §6.21, `doc/01-manifest-schema.md` §5.4.3
+- Parent issue: [#112](https://github.com/kkamegawa/Relaypublisher/issues/112)
+- Design PR: [#113](https://github.com/kkamegawa/Relaypublisher/pull/113)
+- Repository design sources: `doc/issues/issue-022-macos-primary-bundle-selection.md`,
+  `doc/00-overview.md` §6.21, `doc/01-manifest-schema.md` §5.4.3, and
+  `doc/02-dotnet-architecture.md` §9.9–§9.11
+
+The implementation is intentionally split into the following stacked issues. PR numbers are left as
+`(pending)` until the implementation pull requests are created.
+
+| Order | Issue | Feature unit | Branch | Base | PR |
+|---|---|---|---|---|---|
+| 0 | #112 | Design and acceptance contract | `docs/112-macos-primary-bundle-selection` | `main` | [#113](https://github.com/kkamegawa/Relaypublisher/pull/113) |
+| 1 | #114 | Foundation: manifest selector and Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | PR (pending) |
+| 2 | #115 | Secure PKG inspector and artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | PR (pending) |
+| 3 | #116 | CLI, CI, and E2E operations | `feature/116-macos-primary-bundle-operations` | `feature/115-macos-pkg-inspector` | PR (pending) |
+
+Each implementation branch is based on the preceding branch. #115 must not be merged before #114,
+and #116 must not be merged before #115. The implementation PRs must not silently add types, metadata,
+or CLI options that belong to an earlier stack item.
 
 ## Goal
 
-A macOS PKG (`macOSPkgApp`/`macOSLobApp`) can bundle more than one app — for example, Microsoft Global
-Secure Access for macOS bundles Microsoft AutoUpdate (MAU) inside the same `.pkg`. Intune uses the
-**first** `IncludedApps` entry as the detection/report primary (`primaryBundleId`/`primaryBundleVersion`
-for pkg, top-level `buildNumber`/`versionNumber` for lob), so a bundled updater listed first — or a
-reordering during manifest edits — makes version detection run against the wrong app.
+A macOS PKG (`macOSPkgApp`/`macOSLobApp`) can bundle more than one application. Intune uses the first
+included application as the detection/reporting primary, so an updater listed first—or a manifest reorder—
+can make detection use the wrong application and version.
 
-This phase is design-only: manifest schema, documentation, sample manifest, and this plan page. No
-`src/` changes; implementation is tracked as a follow-up scoped from `doc/issues/issue-022-macos-primary-bundle-selection.md`.
+This design makes primary selection explicit, verifies the downloaded artifact before trusting its
+metadata, and makes the behavior safe for both interactive and CI publishing. The manifest file itself
+is never rewritten; only the generated Graph payload is reordered.
 
 ## Manifest contract
 
-Add an optional `Detection.PrimaryBundleId` (nullable `string?`) to select which `IncludedApps` entry is
-primary, applicable to both `AppType: pkg` and `AppType: lob`.
+`Detection.PrimaryBundleId` is an optional nullable string that selects the primary entry from
+`Detection.IncludedApps` for both `AppType: pkg` and `AppType: lob`.
+
+`IncludedApps` version fields have the following contract:
+
+- `BundleVersion` is `CFBundleShortVersionString`. For `macOSPkgApp` it maps to Graph
+  `primaryBundleVersion`; for `macOSLobApp` it maps to `buildNumber` on the selected top-level app and
+  to `buildNumber` on every `childApps` entry.
+- `BundleBuildVersion` is `CFBundleVersion`. It is required for `AppType: lob` and maps to Graph
+  `versionNumber` on the selected top-level app and on every `childApps` entry. It is optional for
+  `AppType: pkg` and is not copied into the PKG Graph payload.
+- The two values are independent. A PKG version must never be copied mechanically into the LOB
+  `versionNumber` field.
 
 ```yaml
 Detection:
   IgnoreAppVersion: true
-  PrimaryBundleId: com.microsoft.globalsecureaccess
+  PrimaryBundleId: com.microsoft.globalsecureaccess.client
   IncludedApps:
     - BundleId: com.microsoft.globalsecureaccess.client
       BundleVersion: 1.2.3
@@ -34,79 +61,158 @@ Detection:
 
 | Manifest value | Behavior |
 |---|---|
-| Omitted | Unchanged: `IncludedApps[0]` is primary; `inputHash` unaffected |
-| Set, exactly one match | The matching entry is primary; reordered to the front of the Graph payload |
-| Set, zero or multiple matches | Validation error |
+| Omitted | Existing behavior: `IncludedApps[0]` is primary and the existing input hash remains unchanged. |
+| Set, exactly one match | The matching entry is primary and is moved to the front of the Graph payload. |
+| Set, zero or multiple matches | Validation error before any Graph mutation. |
 
-- Matching is exact **or** a segment-boundary prefix: `entry.BundleId == PrimaryBundleId` or
-  `entry.BundleId` starts with `PrimaryBundleId + "."` (ordinal, case-sensitive). This prevents
-  `com.microsoft.global` from spuriously matching `com.microsoft.globalsecureaccess.*`.
-- `Platform: windows` with `PrimaryBundleId` set fails validation.
-- Empty or whitespace-only values fail validation.
-- `IgnoreAppVersion` is independent and composable: `PrimaryBundleId` picks *which* app is primary;
-  `IgnoreAppVersion` picks whether its version participates in detection at all.
-- **Excluding a bundled updater is done by omission**, not by an exclude-list field: do not list it in
-  `IncludedApps`. This follows Microsoft's guidance for unmanaged PKG apps — `includedApps` should list
-  only apps the PKG actually installs, and a listed-but-missing app blocks install-status reporting.
-  There is no `ExcludeBundleIds` field and no built-in known-updater denylist (see Scope boundaries).
+Matching is exact or a segment-boundary prefix: `entry.BundleId == PrimaryBundleId`, or
+`entry.BundleId` starts with `PrimaryBundleId + "."` using ordinal, case-sensitive comparison. This
+prevents a short, unrelated prefix from selecting the wrong application.
 
-## Hash compatibility
+Additional validation rules:
 
-Same contract as `Categories` (issue #99 / `doc/issues/issue-021-intune-app-categories.md`):
+- `IncludedApps` contains between 1 and 500 entries, and BundleIds are ordinal, case-sensitive unique.
+- Empty or whitespace-only `PrimaryBundleId` values fail validation.
+- `Platform: windows` entries cannot specify `PrimaryBundleId`.
+- `AppType: lob` entries require a non-empty `BundleBuildVersion` for every included app.
+- `IgnoreAppVersion` is independent: `PrimaryBundleId` selects the application, while
+  `IgnoreAppVersion` controls Graph version detection.
+- A bundled updater is excluded by omitting it from `IncludedApps`; there is no exclude-list field or
+  built-in updater denylist. Microsoft guidance requires `includedApps` to contain only applications
+  installed by the PKG.
 
-- `Detection.PrimaryBundleId` is `string?` with no default. Canonical manifest JSON omits null
-  properties, so manifests that omit the field keep a byte-identical `manifestHash`/`inputHash`.
-- Setting it changes `inputHash`, triggering repackage/re-upload (up to 8 GB for macOS PKG) — intended,
-  since the operator is correcting a detection rule.
-- `ManifestLoader` uses `IgnoreUnmatchedProperties()`; alternating an old CLI (which ignores the field)
-  with a new one makes the hash oscillate. Align CI and local CLI versions once this field is adopted.
-- `SchemaVersion` stays `"1.0"` (additive optional field).
+## Hash compatibility and CLI versioning
 
-## Pkg introspection (multi-bundle detection at download time)
+- `Detection.PrimaryBundleId` is nullable with no default. Canonical manifest JSON omits null properties,
+  so an existing manifest that omits the field retains a byte-identical `manifestHash`/`inputHash`.
+- `BundleBuildVersion` is also additive. Existing PKG manifests may omit it; LOB manifests must provide
+  it. Setting either field changes `inputHash` and intentionally causes repackaging/re-upload.
+- `SchemaVersion` remains `"1.0"` because these are additive fields.
+- `ManifestLoader` ignores unknown properties. Therefore all plan/package/publish jobs and local tooling
+  must use the same pinned CLI version; mixing old and new CLIs can make hashes and payloads disagree.
 
-The manifest alone cannot tell what a `.pkg` actually bundles. The design also calls for inspecting the
-downloaded pkg during `package`/`publish` (and `validate` when the source is already local):
+## Static validation and PKG inspection boundaries
 
-- Parse the pkg's xar table of contents — the `Distribution`/`PackageInfo` XML lists
-  `<bundle id="..." CFBundleShortVersionString="...">` entries. No payload (cpio.gz) extraction and no
-  `pkgutil` dependency; implementable with `System.IO.Compression` + `System.Xml` only, so it works on
-  any CI OS.
-- Cross-check the discovered bundle list against the manifest:
+`validate` is schema-only. It validates manifest structure, duplicate/count limits, selector semantics,
+platform/app-type rules, and repository-relative paths. It does not download a source, calculate a PKG
+checksum, or inspect XAR. This feature does not add a `filePath` source.
 
-  | Condition | Result |
-  |---|---|
-  | Pkg has multiple bundles, `PrimaryBundleId` unset | Warning |
-  | A manifest-listed/`PrimaryBundleId` bundle id is not found in the pkg | Warning |
-  | `PrimaryBundleId` set and its match is found in the pkg | No warning |
+`package` downloads the source, verifies the manifest-declared SHA256, and only then inspects the PKG.
+`publish` does not redownload the source. It re-hashes every artifact, compares it with both the manifest
+and package metadata, and re-inspects the same artifact before any Graph mutation.
 
-- **Confirmation and `--force`**:
+## Bounded XAR metadata inspection
 
-  | Execution context | Behavior |
-  |---|---|
-  | Interactive (TTY) | Show the warning, prompt to continue ([y/N]); declining exits non-zero |
-  | `--force` passed | Skip the prompt, log the warning only — does not block CI |
-  | Non-interactive, no `--force` | Fail safe, telling the user to pass `--force` |
+The inspector reads the XAR header, compressed TOC, and the heap entries referenced by the TOC. It reads
+the body of `Distribution`/`PackageInfo` XML entries to obtain `CFBundleIdentifier`,
+`CFBundleShortVersionString`, and, when present, `CFBundleVersion`. A TOC string search is insufficient.
+No cpio payload extraction and no macOS `pkgutil` dependency are allowed.
 
-- The current pipeline does not surface FluentValidation `Warning` severity to CLI output; propagating
-  warnings, the confirmation prompt, and `--force` are all implementation-phase work.
+The parser is fail-closed with these fixed limits:
 
-## Documentation and sample
+- compressed TOC: 16 MiB;
+- expanded TOC: 64 MiB;
+- one metadata XML entry: 16 MiB;
+- bundle records: 4,096;
+- XML depth: 64.
 
-- `doc/00-overview.md` §6.21 (new) records the decision; §6.13 cross-references it.
-- `AGENTS.md` invariant line updated to mention `Detection.PrimaryBundleId`.
-- `doc/01-manifest-schema.md` §5.4.3 (new) documents the field, matching rule, validation table, pkg
-  introspection behavior, and hash compatibility; §5.3 example and §5.7 mapping table updated.
-- `samples/manifests/global-secure-access-macos-arm64.yaml` (reference-only, fictitious source) shows
-  `PrimaryBundleId` with Microsoft AutoUpdate deliberately omitted from `IncludedApps`.
-- `samples/manifests/README.md`/`README_ja.md` gain a table row and a "Primary bundle selection" section.
+It must use checked arithmetic and bounded reads for header fields, offsets, lengths, and heap entries.
+Truncation, invalid offsets, unknown compression, invalid UTF-8/XML, missing required metadata,
+duplicate bundle IDs, XML depth/size/record limits, DTD or external entities, and cancellation are hard
+errors. Hard errors cannot be bypassed with `--force`.
+
+## Inspection diagnostics and confirmation
+
+The inspector records the discovered bundle ID, `CFBundleShortVersionString`, optional
+`CFBundleVersion`, source entry, selected primary, and diagnostic codes. Semantic warnings are limited to
+conditions such as:
+
+- multiple bundles with no explicit `PrimaryBundleId`;
+- a manifest-listed or selected bundle that is absent from the artifact;
+- a manifest version mismatch (`BundleVersion`, and for LOB also `BundleBuildVersion`).
+
+`IgnoreAppVersion` changes Graph detection behavior but does not hide an artifact/manifest mismatch from
+the inspection report. Semantic warnings are the only conditions that `--force` can acknowledge.
+
+| Execution context | Behavior |
+|---|---|
+| Interactive TTY | Aggregate all semantic warnings, show them once, and prompt `[y/N]`. Declining exits non-zero. |
+| Non-interactive without `--force` | Fail safely and instruct the operator to use an explicit approved `--force`. |
+| `--force` | Continue only after hard validation/checksum/inspection/tenant checks pass; record warning codes and force acknowledgement. |
+
+`--force` never bypasses schema errors, ambiguous selectors, checksum/metadata mismatch, parser limits,
+malformed archives, tenant guards, or any other hard error. `package` may record that warnings were
+acknowledged, but `publish` must not trust that flag without re-hashing and re-inspecting the artifact.
+
+## Artifact metadata and publish preflight
+
+macOS package metadata records an additive metadata schema version, package identity, input hash, content
+file, content SHA256, exact CLI version, inspector version, discovered bundles, selected primary, warning
+codes, and whether force was acknowledged. It must not contain source URLs, access tokens, authorization
+headers, or signed URLs.
+
+For a batch publish, the following preflight is completed for every selected entry before any Graph
+create, content upload, PATCH, or assignment operation:
+
+1. static manifest validation and primary selection;
+2. artifact existence and safe path validation;
+3. actual SHA256 compared with the manifest and package metadata;
+4. bounded XAR re-inspection and comparison with the saved report;
+5. semantic warning acknowledgement; and
+6. expected-tenant validation.
+
+If one entry has a hard error or an unacknowledged warning, the entire batch fails with zero Graph
+mutations. A stale, missing, tampered, or schema-incompatible inspection report is never trusted.
+
+## Graph payload mapping
+
+The selected primary is moved to the front without changing manifest order.
+
+| App type | Selected primary mapping | Remaining entries |
+|---|---|---|
+| `pkg` / `macOSPkgApp` | `includedApps[0]`, `primaryBundleId`, `primaryBundleVersion` from `BundleId`/`BundleVersion` | `includedApps` preserves the relative order of all non-primary entries |
+| `lob` / `macOSLobApp` | `childApps[0]`, top-level `bundleId`, `buildNumber`, and `versionNumber` from `BundleId`/`BundleVersion`/`BundleBuildVersion` | Every `childApps` entry maps its own `bundleId`, `buildNumber`, and `versionNumber` |
+
+The LOB top-level `bundleId` is always the selected primary BundleId. The mapping must be verified with a
+Graph contract test and a read-back test against the v1.0 resource. PKG uses the beta resource and its
+PKG-specific fields.
+
+## CI and E2E acceptance
+
+- All GitHub Actions and Azure Pipelines jobs install/use the same explicitly pinned CLI version.
+- Package and inspection metadata are handed between jobs as artifacts; publish never silently downloads
+  a different source.
+- Windows and Ubuntu run deterministic XAR fixtures covering exact/prefix/zero/multiple selection,
+  version mismatch, duplicate records, truncation, invalid XML, limit violations, TTY/non-TTY behavior,
+  and `--force` scope.
+- Fake Graph contract tests verify PKG and LOB create/update payloads, including LOB top-level
+  `bundleId`, `buildNumber`, `versionNumber`, and child app ordering.
+- A protected manual E2E environment uses an expected tenant and disposable test app/package. It covers
+  create, update, idempotent rerun, warning refusal, approved force, tampered artifact, tenant guard,
+  artifact handoff, and LOB payload read-back.
+- Where a managed macOS test device is available, the E2E also waits for install reporting and confirms
+  detection uses the selected primary. Cleanup is scoped to the test package, app, assignments, content,
+  and device-side test state; production resources are never targeted.
+- Acceptance is not complete until `dotnet build`, `dotnet test`, `git diff --check`, and the applicable
+  protected E2E checks pass.
+
+## Documentation and sample updates
+
+- `doc/00-overview.md` §6.21 records the decision and transaction boundary.
+- `doc/01-manifest-schema.md` documents `PrimaryBundleId`, `BundleBuildVersion`, limits, mapping, and
+  static/package/publish inspection boundaries.
+- `doc/02-dotnet-architecture.md` defines the inspector, metadata, Graph mapping, and implementation
+  stack.
+- The Global Secure Access sample uses an exact primary such as
+  `com.microsoft.globalsecureaccess.client`; a broad prefix that matches multiple listed bundles is not
+  a valid sample.
 
 ## Scope boundaries
 
-- No built-in known-updater denylist (e.g. `com.microsoft.autoupdate*`) or automatic warning based on it.
-- No automatic manifest generation from pkg-discovered bundles.
-- No implicit filtering of `IncludedApps` — exclusion is always done by omission in the manifest.
-- No reordering of the manifest file itself — reordering happens only in the generated Graph payload.
-- No pkg payload (cpio.gz) extraction or on-disk file verification — only the declared TOC metadata is
-  trusted.
-- Implementation (`DetectionManifest.cs`, `ManifestValidator.cs`, `MacOsAppPayloadMapper.cs`, a new pkg
-  TOC reader, CLI prompt/`--force`, and tests) is out of scope for this design phase.
+- No built-in known-updater denylist, automatic filtering, or manifest generation.
+- No implicit filtering: exclusion is always by omitting an entry from `IncludedApps`.
+- No manifest file reorder; only Graph payload order changes.
+- No cpio payload extraction, on-disk verification, or `pkgutil` dependency.
+- No `filePath` source is introduced by this feature.
+- CI does not receive an unconditional `--force`; force requires explicit operational approval.
+- Implementation is delivered through #114, #115, and #116 in the stack above.
