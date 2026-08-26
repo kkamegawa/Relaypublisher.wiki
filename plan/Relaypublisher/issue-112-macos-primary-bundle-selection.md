@@ -16,13 +16,36 @@ The implementation is intentionally split into the following stacked issues. PR 
 | Order | Issue | Feature unit | Branch | Base | PR |
 |---|---|---|---|---|---|
 | 0 | #112 | Design and acceptance contract | `docs/112-macos-primary-bundle-selection` | `main` | [#113](https://github.com/kkamegawa/Relaypublisher/pull/113) |
-| 1 | #114 | Foundation: manifest selector and Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | #117 |
-| 2 | #115 | Secure PKG inspector and artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | #118 |
-| 3 | #116 | CLI, CI, and E2E operations | `feature/116-macos-primary-bundle-operations` | `feature/115-macos-pkg-inspector` | Planned; not implemented |
+| 1 | #114 | Foundation: manifest selector and Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | [#117](https://github.com/kkamegawa/Relaypublisher/pull/117) |
+| 2 | #115 | Secure PKG inspector and artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | [#118](https://github.com/kkamegawa/Relaypublisher/pull/118) |
+| 3a | #116 | CLI preflight, `--force` warning gate | `feature/116-publish-preflight-force` | `feature/115-macos-pkg-inspector` | [#120](https://github.com/kkamegawa/Relaypublisher/pull/120) |
+| 3b | #116 | CI CLI-version pin, protected `forceWarnings`, docs | `feature/116-ci-e2e-integration` | `feature/116-publish-preflight-force` | [#121](https://github.com/kkamegawa/Relaypublisher/pull/121) |
 
 Each implementation branch is based on the preceding branch. #115 must not be merged before #114,
 and #116 must not be merged before #115. The implementation PRs must not silently add types, metadata,
-or CLI options that belong to an earlier stack item.
+or CLI options that belong to an earlier stack item. #116 itself was split into two stacked PRs rather
+than the single `feature/116-macos-primary-bundle-operations` branch originally sketched above, once its
+CLI-side work (preflight/force) and its CI/doc-side work turned out to be independently reviewable units.
+
+### #116 implementation status (2026-08-26)
+
+PR #120 implements the CLI side in full: `PublishPreflight` (all-entry, zero-Graph-write artifact
+re-verification), `--force` on `package`/`publish`, the TTY `[y/N]`/non-TTY gate (`SemanticWarningGate`),
+explicit tenant verification before the batch's first Graph call, the additive `warningCodes`/
+`forceAcknowledged` result-file fields, and the previously-undocumented `NoBundlesDetected` warning.
+789 tests pass (762 existing + 27 new); `dotnet build`/`git diff --check` are clean.
+
+PR #121 brings the sample `workflows/github-actions/publish-intune-apps.yml` and
+`workflows/azure-pipelines/azure-pipelines.yml` in line with this design (pinned CLI version, protected
+`forceWarnings` → `production-force` environment gate) and updates `doc/adr.md`/`doc/task.md`/
+`doc/05-operation.md`/`doc/07-local-e2e.md` (EN+JA).
+
+**Not yet applied to the repository**: the credential-free `macos-pkg-fixtures` job for
+`.github/workflows/ci.yml`, and a new protected `.github/workflows/intune-e2e.yml` workflow. Both were
+authored and handed to the repository owner directly (the implementing session's tool permissions
+blocked writes under `.github/`); applying them, and creating the `intune-e2e` GitHub Environment with
+required reviewers plus a disposable-tenant federated credential, remains outstanding follow-up work
+before the protected manual E2E in the "CI and E2E acceptance" section below can actually run.
 
 ## Goal
 

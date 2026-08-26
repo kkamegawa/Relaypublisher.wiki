@@ -16,12 +16,34 @@
 | 順序 | Issue | 機能単位 | ブランチ | Base | PR |
 |---|---|---|---|---|---|
 | 0 | #112 | 設計と受入条件 | `docs/112-macos-primary-bundle-selection` | `main` | [#113](https://github.com/kkamegawa/Relaypublisher/pull/113) |
-| 1 | #114 | Foundation: manifest selector と Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | #117 |
-| 2 | #115 | Secure PKG inspector と artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | #118 |
-| 3 | #116 | CLI、CI、E2E operations | `feature/116-macos-primary-bundle-operations` | `feature/115-macos-pkg-inspector` | 計画済み・未実装 |
+| 1 | #114 | Foundation: manifest selector と Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | [#117](https://github.com/kkamegawa/Relaypublisher/pull/117) |
+| 2 | #115 | Secure PKG inspector と artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | [#118](https://github.com/kkamegawa/Relaypublisher/pull/118) |
+| 3a | #116 | CLI preflight・`--force` warning gate | `feature/116-publish-preflight-force` | `feature/115-macos-pkg-inspector` | [#120](https://github.com/kkamegawa/Relaypublisher/pull/120) |
+| 3b | #116 | CI の CLI version pin・protected `forceWarnings`・docs | `feature/116-ci-e2e-integration` | `feature/116-publish-preflight-force` | [#121](https://github.com/kkamegawa/Relaypublisher/pull/121) |
 
 各実装ブランチは直前のブランチを base とする。#115 は #114 より前に、#116 は #115 より前に merge
-してはならない。後段の PR が前段に属する型、metadata、CLI option を暗黙に追加してはならない。
+してはならない。後段の PR が前段に属する型、metadata、CLI option を暗黙に追加してはならない。#116 自体は、
+上表で当初想定していた単一の `feature/116-macos-primary-bundle-operations` ブランチではなく、CLI 側
+(preflight/force)と CI/doc 側が独立してレビュー可能な単位だったため、2 本の stacked PR に分割した。
+
+### #116 実装状況(2026-08-26)
+
+PR #120 で CLI 側を完全実装した: `PublishPreflight`(全 entry・zero Graph write の artifact 再検証)、
+`package`/`publish` への `--force`、TTY `[y/N]`/非対話 gate(`SemanticWarningGate`)、batch の最初の
+Graph 呼び出し前の明示的 tenant 検証、result file への追加専用 field `warningCodes`/`forceAcknowledged`、
+未実装だった `NoBundlesDetected` warning。789 テストが成功(既存 762 + 新規 27)。`dotnet build`/
+`git diff --check` もクリーン。
+
+PR #121 では、参照サンプル `workflows/github-actions/publish-intune-apps.yml` /
+`workflows/azure-pipelines/azure-pipelines.yml` をこの設計(CLI version pin、protected `forceWarnings` →
+`production-force` environment gate)に合わせ、`doc/adr.md`/`doc/task.md`/`doc/05-operation.md`/
+`doc/07-local-e2e.md`(英日)を更新した。
+
+**リポジトリへ未反映**: credential-free な `macos-pkg-fixtures` job(`.github/workflows/ci.yml` 用)と、
+新規の protected `.github/workflows/intune-e2e.yml`。実装セッションのツール権限が `.github/` への書き込みを
+ブロックしたため、両方の YAML はリポジトリオーナーへ直接渡した。これらの反映と、required reviewers を設定した
+`intune-e2e` GitHub Environment・disposable tenant 用 federated credential の作成は、下記「CI and E2E
+acceptance」に書かれた protected manual E2E を実際に走らせる前提として、引き続き対応が必要な作業として残る。
 
 ## Goal
 
