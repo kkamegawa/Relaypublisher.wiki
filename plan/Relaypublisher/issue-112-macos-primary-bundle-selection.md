@@ -16,9 +16,9 @@ The implementation is intentionally split into the following stacked issues. PR 
 | Order | Issue | Feature unit | Branch | Base | PR |
 |---|---|---|---|---|---|
 | 0 | #112 | Design and acceptance contract | `docs/112-macos-primary-bundle-selection` | `main` | [#113](https://github.com/kkamegawa/Relaypublisher/pull/113) |
-| 1 | #114 | Foundation: manifest selector and Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | PR (pending) |
-| 2 | #115 | Secure PKG inspector and artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | PR (pending) |
-| 3 | #116 | CLI, CI, and E2E operations | `feature/116-macos-primary-bundle-operations` | `feature/115-macos-pkg-inspector` | PR (pending) |
+| 1 | #114 | Foundation: manifest selector and Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | #117 |
+| 2 | #115 | Secure PKG inspector and artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | #118 |
+| 3 | #116 | CLI, CI, and E2E operations | `feature/116-macos-primary-bundle-operations` | `feature/115-macos-pkg-inspector` | Planned; not implemented |
 
 Each implementation branch is based on the preceding branch. #115 must not be merged before #114,
 and #116 must not be merged before #115. The implementation PRs must not silently add types, metadata,

@@ -16,9 +16,9 @@
 | 順序 | Issue | 機能単位 | ブランチ | Base | PR |
 |---|---|---|---|---|---|
 | 0 | #112 | 設計と受入条件 | `docs/112-macos-primary-bundle-selection` | `main` | [#113](https://github.com/kkamegawa/Relaypublisher/pull/113) |
-| 1 | #114 | Foundation: manifest selector と Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | PR (pending) |
-| 2 | #115 | Secure PKG inspector と artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | PR (pending) |
-| 3 | #116 | CLI、CI、E2E operations | `feature/116-macos-primary-bundle-operations` | `feature/115-macos-pkg-inspector` | PR (pending) |
+| 1 | #114 | Foundation: manifest selector と Graph mapping | `feature/114-macos-primary-bundle-foundation` | `docs/112-macos-primary-bundle-selection` | #117 |
+| 2 | #115 | Secure PKG inspector と artifact integrity | `feature/115-macos-pkg-inspector` | `feature/114-macos-primary-bundle-foundation` | #118 |
+| 3 | #116 | CLI、CI、E2E operations | `feature/116-macos-primary-bundle-operations` | `feature/115-macos-pkg-inspector` | 計画済み・未実装 |
 
 各実装ブランチは直前のブランチを base とする。#115 は #114 より前に、#116 は #115 より前に merge
 してはならない。後段の PR が前段に属する型、metadata、CLI option を暗黙に追加してはならない。
