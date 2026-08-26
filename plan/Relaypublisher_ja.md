@@ -10,3 +10,4 @@
 - [Issue #105: 検出スクリプトサイズの preflight 検証](plan/Relaypublisher/issue-105-detection-script-size-preflight_ja) ([English](plan/Relaypublisher/issue-105-detection-script-size-preflight))
 - [Issue #106: WindowsReleaseTable の 25H2/26H1 対応](plan/Relaypublisher/issue-106-windows-release-table-maintenance_ja) ([English](plan/Relaypublisher/issue-106-windows-release-table-maintenance))
 - [Issue #107: publish 成功時の Intune URL 出力](plan/Relaypublisher/issue-107-publish-success-intune-url_ja) ([English](plan/Relaypublisher/issue-107-publish-success-intune-url))
+- [Issue #112: macOS PKG detection primary bundle の指定](plan/Relaypublisher/issue-112-macos-primary-bundle-selection_ja) ([English](plan/Relaypublisher/issue-112-macos-primary-bundle-selection))
