@@ -10,3 +10,4 @@
 - [Issue #106: WindowsReleaseTable 25H2/26H1 update](plan/Relaypublisher/issue-106-windows-release-table-maintenance) ([日本語](plan/Relaypublisher/issue-106-windows-release-table-maintenance_ja))
 - [Issue #107: publish-success Intune URL output](plan/Relaypublisher/issue-107-publish-success-intune-url) ([日本語](plan/Relaypublisher/issue-107-publish-success-intune-url_ja))
 - [Issue #112: macOS PKG detection primary bundle selection](plan/Relaypublisher/issue-112-macos-primary-bundle-selection) ([日本語](plan/Relaypublisher/issue-112-macos-primary-bundle-selection_ja))
+- [Issue #122: macOS optional Architecture (default to universal)](plan/Relaypublisher/issue-122-macos-optional-architecture) ([日本語](plan/Relaypublisher/issue-122-macos-optional-architecture_ja))
