@@ -12,3 +12,4 @@
 - [Issue #107: publish 成功時の Intune URL 出力](plan/Relaypublisher/issue-107-publish-success-intune-url_ja) ([English](plan/Relaypublisher/issue-107-publish-success-intune-url))
 - [Issue #112: macOS PKG detection primary bundle の指定](plan/Relaypublisher/issue-112-macos-primary-bundle-selection_ja) ([English](plan/Relaypublisher/issue-112-macos-primary-bundle-selection))
 - [Issue #122: macOS の Architecture を任意化(既定値 universal)](plan/Relaypublisher/issue-122-macos-optional-architecture_ja) ([English](plan/Relaypublisher/issue-122-macos-optional-architecture))
+- [Issue #131: NuGet.org Trusted Publishing 移行](issue-131-nuget-trusted-publishing_ja) ([English](issue-131-nuget-trusted-publishing))
