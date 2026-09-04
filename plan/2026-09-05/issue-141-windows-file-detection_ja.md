@@ -43,7 +43,7 @@ Detection:
 | `OperationType` | `Operator` | `ComparisonValue` |
 | --- | --- | --- |
 | `exists` | 指定不可 | 指定不可 |
-| `version` | 必須。比較演算子 6 種のいずれか | 必須。1〜4 パートの数値バージョン |
+| `version` | 必須。比較演算子 6 種のいずれか | 必須。各パート1〜5桁、全体で1〜4パートの数値バージョン (`^\d{1,5}(\.\d{1,5}){0,3}$`) |
 
 `notConfigured` は `operationType` と `operator` の双方で Graph 上は正当な値ですが、Graph 側の「未設定」センチネルです。マニフェストで指定すると端末上で決して一致しないルールになり、毎回再インストールされる形で現れます。したがってマニフェスト入力としては拒否し、`exists` に対しては mapper が `operator: notConfigured` を合成します。
 
@@ -69,7 +69,7 @@ Detection:
 3. 識別子、必須プロパティ、許容する操作種別・演算子の部分集合、操作・演算子・比較値の組み合わせ、操作種別ごとの比較値形式、対象端末のパスと名前のルール、排他的なフィールドを検証します。
 4. `Detection.ScriptFile` の読み取りは `Type: script` のときだけ行います。`WindowsAppPublisher.ReadDetectionScriptAsync` は現在 `Detection!.ScriptFile!` を無条件に参照して `PathSafety.ResolveWithin` に渡しているため、検出種別で分岐し `Type: file` では null を返す必要があります。パス欠落を黙認するのではなく、種別によってスキップします。`WindowsStagingService` と `PlanService.EnumerateReferencedFiles` は既に `Detection?.ScriptFile is { }` で保護されており変更不要です。
 5. `Win32LobAppPayloadMapper.Map` の `detectionScriptContent` 引数を `string?` に変更し、検証済みの `Detection.Type` で分岐します。既定の分岐は例外を投げるため、マッピング分岐を追加せずに検出種別を増やしても PowerShell ルールが黙って出力されることはありません。この経路は `EnsureMappableAsync`、`CreateAppAsync`、`UpdateAppAsync` から到達し、`--dry-run` も `EnsureMappableAsync` を呼ぶため、dry-run でもマッピング全体が fail-closed で検証されます。
-6. file 検出を `#microsoft.graph.win32LobAppFileSystemRule` にマッピングし、`ruleType`、`path`、`fileOrFolderName`、`check32BitOn64System`、`operationType`、`operator`、`comparisonValue` を出力します。
+6. file 検出を `#microsoft.graph.win32LobAppFileSystemRule` にマッピングし、`ruleType` を `detection` に固定して、`path`、`fileOrFolderName`、`check32BitOn64System`、`operationType`、`operator`、`comparisonValue` を出力します。
 7. `rules` ペイロードを多態化します。`Win32LobAppPayload.Rules` は現在 `List<Win32LobAppDetectionRulePayload>` であり、System.Text.Json は宣言型でシリアライズするため、基底型のリストにすると派生プロパティが黙って欠落します。`ruleType` を持つ抽象型 `Win32LobAppRulePayload` を導入し、`[JsonPolymorphic(TypeDiscriminatorPropertyName = "@odata.type")]` とルールごとの `[JsonDerivedType]` を付与し、派生型から手書きの `@odata.type` プロパティを削除し (識別子と衝突するプロパティはビルド時ではなく最初の Graph 呼び出しで例外になります)、`Win32LobAppDetectionRulePayload` を `Win32LobAppPowerShellScriptRulePayload` にリネームし、`Rules` の要素型を変更します。識別子は先頭に出力されるため既存のスクリプトルールの wire format は変わりません。テストの JSON フィクスチャは `@odata.type` を先頭に置く必要があります。
 8. 決定的な入力ハッシュを安定させます。`InputHashCalculator` は null を除外するため、追加するプロパティはすべて nullable でなければなりません (特に `bool? Check32BitOn64System`)。そうしないと既存の全マニフェストのハッシュが変わり、全アプリが再 publish されます。これはテストで固定します。意図的な非対称にも注意してください。`file` 検出では検出条件がマニフェストのフィールドなので、変更するとハッシュが変わり再 publish されます。`script` 検出ではスクリプト本文は引き続きハッシュ対象外です (`doc/00-overview.md` 6.7)。
 9. script 検出の `#microsoft.graph.win32LobAppPowerShellScriptRule` マッピングと create/update 動作を維持します。
