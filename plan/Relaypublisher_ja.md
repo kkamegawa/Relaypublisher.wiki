@@ -13,3 +13,4 @@
 - [Issue #112: macOS PKG detection primary bundle の指定](plan/Relaypublisher/issue-112-macos-primary-bundle-selection_ja) ([English](plan/Relaypublisher/issue-112-macos-primary-bundle-selection))
 - [Issue #122: macOS の Architecture を任意化(既定値 universal)](plan/Relaypublisher/issue-122-macos-optional-architecture_ja) ([English](plan/Relaypublisher/issue-122-macos-optional-architecture))
 - [Issue #131: NuGet.org Trusted Publishing 移行](issue-131-nuget-trusted-publishing_ja) ([English](issue-131-nuget-trusted-publishing))
+- [Issue #173: Homebrew tap による macOS 配布](plan/Relaypublisher/issue-173-homebrew-tap-distribution_ja) ([English](plan/Relaypublisher/issue-173-homebrew-tap-distribution))
