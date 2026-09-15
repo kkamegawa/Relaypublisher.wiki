@@ -75,7 +75,8 @@ from this repository's GitHub Releases.
 - `README.md` / `README_ja.md`, `LICENSE` (MIT), `SECURITY.md`.
 - Manual steps for the repository owner: create the repository and the GitHub App (Contents and Pull
   requests: read and write, installed only on the tap), register the secrets in the `release`
-  environment, and protect the default branch with the `brew test-bot` check.
+  environment, and protect the default branch by requiring the `test-bot` check (the job name in the
+  `brew test-bot` workflow; the workflow name itself never matches a check).
 
 ## Verification
 

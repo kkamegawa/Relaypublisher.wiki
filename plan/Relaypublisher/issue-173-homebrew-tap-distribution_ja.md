@@ -75,7 +75,8 @@ GitHub Releases から直接取得させる。
 - リポジトリ所有者の手作業:
   - リポジトリと GitHub App を作る。App の権限は Contents / Pull requests の read and write で、インストール先は tap のみ。
   - `release` environment に secrets を登録する。
-  - default branch に `brew test-bot` の check を必須にする branch protection を設定する。
+  - default branch の ruleset で `test-bot` の check を必須にする(`brew test-bot` workflow の job 名。workflow 名では
+    check が一致しない)。
 
 ## 検証
 
