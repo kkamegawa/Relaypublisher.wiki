@@ -29,12 +29,13 @@ from this repository's GitHub Releases.
 ## Rationale
 
 - Homebrew quarantines cask downloads but not formula downloads, and Homebrew 5.0 removed
-  `--no-quarantine`. The single-file app is neither code-signed nor notarized, so only a formula
-  installs it without Gatekeeper blocking it.
-- Apple silicon will not run unsigned arm64 code. The .NET 10 SDK ad-hoc signs osx-arm64 single-file
-  bundles on non-macOS hosts (dotnet/runtime#110417), so the ubuntu release build stays as it is, and
-  the tap CI checks the signature on every change.
-- Homebrew 6.0 requires trusting a third-party tap (`brew tap --trust kkamegawa/tap`) before it loads.
+  `--no-quarantine`. The single-file app is not signed with a Developer ID and not notarized (it
+  carries only an ad-hoc signature), so only a formula installs it without Gatekeeper blocking it.
+- Apple silicon will not run arm64 code that has no signature at all. The .NET 10 SDK ad-hoc signs
+  osx-arm64 single-file bundles on non-macOS hosts (dotnet/runtime#110417), so the ubuntu release build
+  stays as it is, and the tap CI checks the signature on every change.
+- Homebrew 6.0 requires trusting a third-party tap before it loads: `brew tap kkamegawa/tap`, then
+  `brew trust --tap kkamegawa/tap` (`brew tap` has no `--trust` option).
 - Homebrew 7.0 deprecated `post_install` in third-party taps, so the formula does not use it.
 - Homebrew 7.0 moved Intel macOS to Tier 3 (support ends 2027-09), which matches arm64-only.
 - Keeping the tap out of this repository means users need no tap URL, and releases never require a
@@ -60,8 +61,8 @@ from this repository's GitHub Releases.
    - It renders the formula and mints a GitHub App token scoped to `homebrew-tap` with contents and
      pull requests write.
    - It rebuilds branch `relaypublisher-<version>` from the tap's default branch, force pushes it, and
-     opens a pull request unless one is already open. If the default branch already pins the version,
-     it does nothing.
+     opens a pull request unless one is already open. If the default branch already pins that version
+     or a newer one, it does nothing, so it never opens a downgrade pull request.
    - Secrets: `HOMEBREW_TAP_APP_CLIENT_ID`, `HOMEBREW_TAP_APP_PRIVATE_KEY`.
 5. User docs: `README.md` / `README_ja.md`, `doc/05-operation.md` / `_ja` 0 (trust, install, upgrade,
    pin, uninstall, the arm64-only rule, stable-only, and the `PATH` conflict with the NuGet global tool).
@@ -82,7 +83,8 @@ from this repository's GitHub Releases.
 2. The first tap pull request (v1.1.1) passes `brew test-bot`, `codesign --verify`, and
    `relaypublisher --version`.
 3. The next stable release opens a tap pull request, whose CI passes. After merging, the CLI installs and
-   runs on an Apple silicon Mac (`brew tap --trust kkamegawa/tap && brew install relaypublisher`), and
-   `brew upgrade relaypublisher` works.
+   runs on an Apple silicon Mac (`brew tap kkamegawa/tap`, `brew trust --tap kkamegawa/tap`,
+   `brew install relaypublisher`), and `brew upgrade relaypublisher` works.
 4. A prerelease skips the tap job.
-5. Rerunning the job does not open a second pull request.
+5. Rerunning the job does not open a second pull request, and an older release than the one the tap
+   pins opens no downgrade pull request.

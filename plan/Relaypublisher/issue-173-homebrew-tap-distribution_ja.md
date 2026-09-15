@@ -29,11 +29,12 @@ GitHub Releases から直接取得させる。
 ## 根拠
 
 - Homebrew は cask のダウンロードにだけ quarantine 属性を付け、formula には付けない。Homebrew 5.0 で
-  `--no-quarantine` も廃止された。single-file app は署名・notarization をしていないため、Gatekeeper に
-  ブロックされずに入れられるのは formula だけ。
-- Apple silicon は署名のない arm64 コードを実行しない。.NET 10 SDK は non-macOS host でも osx-arm64 の single-file に
+  `--no-quarantine` も廃止された。single-file app は Developer ID 署名・notarization をしていない(ad-hoc 署名のみ)ため、
+  Gatekeeper にブロックされずに入れられるのは formula だけ。
+- Apple silicon は署名が一切ない arm64 コードを実行しない。.NET 10 SDK は non-macOS host でも osx-arm64 の single-file に
   ad-hoc 署名する(dotnet/runtime#110417)。そのため release のビルドは ubuntu のまま変えず、署名は tap CI で毎回確認する。
-- Homebrew 6.0 では第三者 tap を読み込む前に trust が必要(`brew tap --trust kkamegawa/tap`)。
+- Homebrew 6.0 では第三者 tap を読み込む前に trust が必要(`brew tap kkamegawa/tap` の後に `brew trust --tap kkamegawa/tap`。
+  `brew tap` に `--trust` オプションはない)。
 - Homebrew 7.0 で第三者 tap の `post_install` が非推奨になったため、formula では使わない。
 - Homebrew 7.0 で Intel macOS は Tier 3 に下がった(2027-09 にサポート終了)。arm64 のみという判断と整合する。
 - tap をこのリポジトリの外に置くことで、利用者は tap URL を指定せずに済み、release のたびに main へ
@@ -59,7 +60,8 @@ GitHub Releases から直接取得させる。
      download して archive のハッシュを検証する。
    - formula を生成し、`homebrew-tap` だけに絞った GitHub App token(contents / pull requests の write)を発行する。
    - tap の default branch から branch `relaypublisher-<version>` を作り直して force push し、open な pull request が
-     なければ作る。default branch がすでにその version を指していれば何もしない。
+     なければ作る。default branch がすでにその version か、より新しい version を指していれば何もしない
+     (ダウングレードの pull request を作らない)。
    - secrets は `HOMEBREW_TAP_APP_CLIENT_ID` と `HOMEBREW_TAP_APP_PRIVATE_KEY`。
 5. 利用者向けドキュメントを更新する。対象は `README.md` / `README_ja.md`、`doc/05-operation.md` / `_ja` §0。
    内容は trust、install、upgrade、pin、uninstall、arm64 のみ・stable のみという制約、NuGet global tool との `PATH` 競合。
@@ -80,6 +82,8 @@ GitHub Releases から直接取得させる。
 1. formula スクリプトのテストがローカルと CI の両方で通る。
 2. tap の初回 pull request(v1.1.1)で、`brew test-bot`、`codesign --verify`、`relaypublisher --version` が通る。
 3. 次の stable release で tap に pull request が作られ、その CI が通る。マージ後、Apple silicon の Mac で
-   `brew tap --trust kkamegawa/tap && brew install relaypublisher` で導入した CLI が動き、`brew upgrade relaypublisher` も動く。
+   `brew tap kkamegawa/tap`、`brew trust --tap kkamegawa/tap`、`brew install relaypublisher` で導入した CLI が動き、
+   `brew upgrade relaypublisher` も動く。
 4. prerelease では tap job が skip される。
-5. job を再実行しても pull request が 2 本目にならない。
+5. job を再実行しても pull request が 2 本目にならず、tap が固定している version より古い release ではダウングレードの
+   pull request を作らない。
